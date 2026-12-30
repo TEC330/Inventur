@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Inventur Zentrale</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css"></head><body>
+<div class="kopf"><div><b>Inventur Zentrale</b><button id="ab" class="leise" hidden>Abmelden</button></div></div>
+<main>
+  <p id="hinweis" class="hinweis" hidden></p>
+  <form id="login" hidden><h1>Anmelden</h1><label for="pw">Admin-Passwort</label><input id="pw" type="password" autocomplete="current-password" required>
+    <p id="login-fehler" class="fehler" role="alert"></p><button class="haupt">Anmelden</button></form>
+  <div id="innen" hidden>
+    <label for="datei" style="margin-top:0;font-size:21px">Datei aus etron hochladen</label>
+    <input id="datei" type="file" accept=".xlsx" multiple>
+    <p id="import" role="status" style="margin-top:8px"></p>
+    <div id="filialen"></div>
+  </div>
+</main>
+<script src="config.js"></script><script src="gemeinsam.js"></script><script src="xlsx.min.js"></script><script src="admin.js"></script></body></html>

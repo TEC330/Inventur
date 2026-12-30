@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><meta name="theme-color" content="#ffd60a">
+<title>Inventur</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css"></head>
+<body>
+<main id="login" hidden>
+  <h1 id="login-titel">Inventur</h1>
+  <p id="login-hinweis" class="hinweis" hidden></p>
+  <form id="login-form">
+    <div id="login-hand"><label for="filiale">Filiale</label><select id="filiale"></select>
+    <label for="pin">PIN der Filiale</label><input id="pin" inputmode="numeric" autocomplete="off"></div>
+    <p id="login-fehler" class="fehler" role="alert"></p>
+    <button class="haupt" style="width:100%">Los geht’s</button>
+  </form>
+</main>
+
+<div id="app" hidden>
+  <div class="kopf"><div><div><b id="k-filiale"></b></div><div id="status" class="status" role="status"></div></div></div>
+  <main>
+    <p id="gesperrt" class="hinweis" hidden>Diese Filiale ist abgeschlossen. Neue Zählungen bleiben am Gerät und werden erst gesendet, wenn die Zentrale sie wieder öffnet.</p>
+    <section id="s-suche">
+      <label for="ean" style="margin-top:0">Barcode oder Name</label>
+      <div class="scan"><input id="ean" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button id="kamera-an" type="button" class="haupt">Kamera</button></div>
+      <div id="treffer"></div>
+    </section>
+    <section id="s-artikel" hidden></section>
+  </main>
+</div>
+<script src="config.js"></script><script src="gemeinsam.js"></script><script src="app.js"></script>
+</body></html>
