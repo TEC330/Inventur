@@ -76,6 +76,7 @@ async function laden() {
         ...f.geraete.map(g => el("p", { class: "grau", style: "margin:0" }, g.wer + " · zuletzt online " + uhrzeit(g.zuletzt))),
         el("div", { class: "reihe" },
           el("button", { onclick: tun(() => protokoll(f)) }, "Zählprotokoll"),
+          el("button", { onclick: tun(() => papierliste(f)) }, "Papierliste drucken (PDF)"),
           el("button", { onclick: tun(() => exportieren(f, true)) }, "etron-Datei mit allen Artikeln"),
           el("button", { onclick: () => umbenennen(f) }, "Umbenennen"),
           el("button", { onclick: tun(() => setzen({ p_offen: !f.offen })) }, f.offen ? "Sperren" : "Entsperren"),
@@ -137,6 +138,86 @@ async function protokoll(f) {
     ["Unbekannt", [["Barcode", "Notiz oder Artikel", "Menge", "Gerät", "Zeit"], ...fremd.map(x => [x.barcode || "", x.notiz || x.product_id || "", Number(x.menge), x.wer, zeit(x.zeit)])], [18, 45, 10, 16, 20]]
   ], "zaehlprotokoll_" + dateiname(f) + "_" + tag() + ".xlsx");
 }
+
+/* ---------- PDF ---------- */
+const nachladen = src => new Promise((ok, no) => document.head.append(Object.assign(document.createElement("script"), { src, onload: ok, onerror: () => no(new Error(src + " fehlt")) })));
+// teile: [{ titel, kopf, zeilen: [[Artikel, Barcode, Menge]] }], jeder Teil beginnt auf einer neuen Seite
+async function pdfBauen(teile) {
+  if (!window.jspdf) await nachladen("jspdf.min.js");
+  if (!window.SCHRIFT) await nachladen("schrift.js");
+  const p = new jspdf.jsPDF({ compress: true }), H = 6, OBEN = 30, PRO = 41, stand = new Date().toLocaleString("de-AT", { dateStyle: "short", timeStyle: "short" });
+  p.addFileToVFS("s.ttf", SCHRIFT); p.addFont("s.ttf", "S", "normal"); p.setFont("S"); p.setDrawColor(170);
+  const kurz = (t, b) => { if (p.getTextWidth(t) <= b) return t; while (t && p.getTextWidth(t + "…") > b) t = t.slice(0, -1); return t + "…"; };
+  let erste = true;
+  for (const t of teile) for (let s = 0, n = Math.max(1, Math.ceil(t.zeilen.length / PRO)); s < n; s++) {
+    if (!erste) p.addPage(); erste = false;
+    p.setFontSize(15); p.text(t.titel, 12, 14); p.setFontSize(9);
+    p.text(t.zeilen.length.toLocaleString("de-AT") + " Artikel · Stand " + stand, 12, 20); p.text("Seite " + (s + 1) + " von " + n, 198, 20, { align: "right" });
+    p.text(t.kopf[0], 12, OBEN - 2); p.text(t.kopf[1], 134, OBEN - 2); p.text(t.kopf[2], 198, OBEN - 2, { align: "right" });
+    t.zeilen.slice(s * PRO, (s + 1) * PRO).forEach((z, i) => {
+      const y = OBEN + i * H; p.line(12, y, 198, y);
+      p.text(kurz(z[0], 118), 12, y + 4.2); p.text(kurz(z[1], 34), 134, y + 4.2);
+      if (z[2] === null) p.rect(172, y + 0.6, 26, H - 1.2); else p.text(z[2], 198, y + 4.2, { align: "right" });
+    });
+    await new Promise(r => setTimeout(r)); // Seite bleibt bedienbar
+  }
+  return p;
+}
+const reinName = id => id.replace(/^\[[^\]]*\]\s*/, "").replace(/\s+/g, " ").trim();
+const codeKurz = c => { const l = (c || "").split(/[,;\s]+/).filter(Boolean); return l.length > 1 ? l[0] + " +" + (l.length - 1) : l[0] || "ohne"; };
+const abc = (a, b) => a[0].localeCompare(b[0], "de");
+async function papierliste(f) {
+  const d = await holen(f), z = d.artikel.filter(a => !d.summen.has(a[0])).map(a => [reinName(a[0]), codeKurz(a[2]), null]).sort(abc);
+  if (!z.length) throw new Error("Es ist schon alles gezählt.");
+  (await pdfBauen([{ titel: f.name + ": noch nicht gezählt", kopf: ["Artikel", "EAN", "Menge"], zeilen: z }])).save("papierliste_" + dateiname(f) + "_" + tag() + ".pdf");
+}
+
+/* ---------- Automatisch sichern ---------- */
+const TAKT = 30 * 60000;
+const merken = (k, v) => { try { if (v === undefined) return localStorage.getItem("inv-" + k); localStorage.setItem("inv-" + k, v); } catch (e) { return null; } };
+let sichert = false, versuchAb = 0, autoText = "";
+let letzteZeit = Number(merken("sicher-zeit")) || 0;
+async function sichern(vonHand) {
+  if (sichert || !token) return; sichert = true; $("jetzt").disabled = true; $("auto-text").textContent = "Wird gesichert …";
+  try {
+    const u = await admin("uebersicht"), teile = [], blaetter = [], spur = [];
+    for (const f of u.filialen) {
+      const d = await holen(f), echte = d.buchungen.filter(b => !b.storniert);
+      spur.push(f.id, d.buchungen.reduce((m, b) => Math.max(m, b.seq), 0), d.buchungen.length);
+      if (!echte.length) continue;
+      const da = d.artikel.filter(a => d.summen.has(a[0])), bekannt = new Set(d.artikel.map(a => a[0])), fremd = echte.filter(b => !b.product_id || !bekannt.has(b.product_id));
+      teile.push({ titel: f.name + ": gezählt", kopf: ["Artikel", "EAN", "Menge"], zeilen: [
+        ...da.map(a => [reinName(a[0]), codeKurz(a[2]), zahl(d.summen.get(a[0]))]).sort(abc),
+        ...fremd.map(b => ["UNBEKANNT: " + (b.notiz || b.product_id || ""), b.barcode || "", zahl(b.menge)])] });
+      blaetter.push([f.id.replace(/[\\/?*[\]:]/g, "_").slice(0, 31), [[...KOPF, "Notiz"], ...da.map(a => [a[0], d.summen.get(a[0]), a[2] === null ? false : a[2], a[3], ""]),
+        ...fremd.map(b => [b.product_id || "UNBEKANNT", Number(b.menge), b.barcode || "", "", b.notiz || ""])], [60, 18, 18, 16, 30]]);
+    }
+    const neu = spur.join("|"), um = new Date().toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" });
+    if (!teile.length) autoText = um + ": noch nichts gezählt, daher nichts zu sichern.";
+    else if (!vonHand && neu === merken("sicher-spur")) autoText = um + ": nichts Neues seit der letzten Sicherung.";
+    else {
+      const name = "inventur_sicherung_" + tag() + "_" + um.replace(":", "-");
+      (await pdfBauen(teile)).save(name + ".pdf");
+      await new Promise(r => setTimeout(r, 800));
+      speichernXlsx(blaetter, name + ".xlsx");
+      merken("sicher-spur", neu); autoText = "Zuletzt um " + um + " in den Download-Ordner gespeichert (PDF und Excel).";
+    }
+    letzteZeit = Date.now(); merken("sicher-zeit", String(letzteZeit)); $("auto-text").className = "grau";
+  } catch (e) {
+    console.error(e); versuchAb = Date.now() + 60000; $("auto-text").className = "fehler";
+    autoText = "Sicherung hat nicht geklappt: " + e.message + ($("auto").checked ? " Neuer Versuch in 1 Minute." : "");
+  }
+  sichert = false; $("jetzt").disabled = false; autoZeigen();
+}
+function autoZeigen() {
+  $("auto-text").textContent = (autoText || "Diese Seite am PC offen lassen und den Ruhezustand ausschalten.") +
+    ($("auto").checked && letzteZeit && !$("auto-text").classList.contains("fehler") ? " Nächste um " + new Date(Math.max(letzteZeit + TAKT, Date.now())).toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" }) + "." : "");
+}
+$("auto").checked = merken("auto") !== "0";
+$("auto").addEventListener("change", () => { merken("auto", $("auto").checked ? "1" : "0"); autoZeigen(); });
+$("jetzt").addEventListener("click", () => sichern(true));
+setInterval(() => { if (token && $("auto").checked && Date.now() >= Math.max(letzteZeit + TAKT, versuchAb)) sichern(false); }, 5000); // läuft auch im Hintergrund
+autoZeigen();
 
 if (!CFG.url || !CFG.schluessel) melde("Noch nicht eingerichtet: Bitte url und schluessel in config.js eintragen (siehe ANLEITUNG.md).");
 else if (token) zeigen(); else $("login").hidden = false;

@@ -19,12 +19,16 @@ Seite `https://DEINNAME.github.io/REPOSITORY/admin.html` öffnen.
 2. **Link kopieren** und an die Filiale schicken.
 3. Am Ende **Datei für etron holen** und in etron importieren.
 
+**Automatisch sichern:** Solange `admin.html` am PC offen ist, landen alle 30 Minuten ein PDF und eine Excel-Datei im Download-Ordner (nur wenn etwas Neues gezählt wurde). Fragt der Browser beim ersten Mal, ob mehrere Dateien heruntergeladen werden dürfen: **Zulassen**. Ruhezustand am PC ausschalten.
+
+**Papier:** Unter **Mehr > Papierliste drucken (PDF)** bekommst du alles, was noch nicht gezählt ist, mit leerem Feld für die Menge.
+
 ## Zählen (Mitarbeiter)
 1. Link öffnen.
 2. Barcode scannen oder eintippen.
 3. Menge eingeben, **Speichern**.
 
-Nichts da? 0 eingeben. Artikel an zwei Stellen? Zweimal erfassen, die App zählt zusammen. Vertippt? Artikel nochmals öffnen und den Eintrag löschen.
+Nichts da? 0 eingeben. Artikel an zwei Stellen? Zweimal erfassen, die App zählt zusammen. Vertippt? Oben auf **Fertig** drücken, Artikel antippen, **Ändern**.
 Fertig ist man, wenn oben **Alles gespeichert** steht.
 
 ## Vorher unbedingt testen

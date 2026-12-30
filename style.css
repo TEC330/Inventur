@@ -29,7 +29,7 @@ button:disabled{opacity:.45}
 .artikel{border:2px solid var(--ink);border-radius:8px;overflow:hidden}
 .artikel header{background:var(--gelb);padding:13px 16px}.artikel header h2{font-size:23px;overflow-wrap:anywhere;margin:0}
 .artikel form,.artikel .bisher{padding:12px 16px}
-.artikel .bisher{border-top:1px solid var(--linie)}
+.artikel .bisher{border-bottom:2px solid var(--ink)}
 .menge{display:flex;align-items:center;gap:12px}.menge input{font-size:38px;font-weight:800;min-height:72px}.menge span{font-size:24px;font-weight:700}
 .eintrag{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 0}
 .hinweis{background:#fff3bf;border:2px solid var(--ink);border-radius:6px;padding:10px 12px;margin:12px 0}
@@ -47,3 +47,9 @@ nav button[aria-current=page]{background:var(--ink);color:#fff}
 .gross{width:100%;min-height:66px;font-size:22px}
 details{margin-top:14px}summary{cursor:pointer;min-height:44px;padding:10px 0;color:var(--grau)}
 h2.schritt{margin:0 0 6px}
+.wahl{display:flex;margin-top:14px;border:2px solid var(--ink);border-radius:6px;overflow:hidden}
+.wahl button{flex:1;border:0;border-radius:0;min-height:54px}.wahl button b{display:block;font-size:20px;line-height:1.1}
+.wahl button[aria-pressed=true]{background:var(--ink);color:#fff}
+.eintrag{flex-wrap:wrap;border-top:1px solid var(--linie);padding:10px 0}.eintrag>span{flex:1 1 100%}.eintrag>button{flex:1 1 100px}
+.eintrag input{flex:1 1 110px;width:auto;font-weight:800}
+.sicher label{display:flex;align-items:center;gap:10px;margin:0}

@@ -20,7 +20,7 @@ const kvSetzen = (k, v) => tx("kv", "readwrite", s => { s.put(v, k); });
 let sitzung = null, artikel = [], version = 0;
 let runde = 1, seit = 0, vomServer = new Map(), warten = new Map();
 let jeArtikel = new Map(), nachPid = new Map(), nachCode = new Map(), nachWaage = new Map();
-let aktuell = null, anzahl = 40, scanner = false, link = null, offen = true, netzFehler = "";
+let aktuell = null, anzahl = 40, fertig = false, scanner = false, link = null, offen = true, netzFehler = "";
 
 const norm = c => c.replace(/^0+(?=\d)/, "");
 function artikelSetzen(roh) {
@@ -105,6 +105,15 @@ function neueId() {
   const h = Array.from(b, x => x.toString(16).padStart(2, "0")).join("");
   return h.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
 }
+// Geänderte Menge: alter Eintrag wird gestrichen, neuer kommt dazu. Die neue id folgt fest aus der alten,
+// damit nicht zwei Einträge entstehen, wenn zwei Kollegen gleichzeitig denselben ändern.
+function folgeId(id) { const n = (parseInt(id.slice(-6), 16) + 1) % 0x1000000; return id.slice(0, -6) + n.toString(16).padStart(6, "0"); }
+async function aendern(alt, menge) {
+  const weg = Object.assign({}, alt, { storniert: true, runde });
+  const neu = buchung({ id: folgeId(alt.id), product_id: alt.product_id, barcode: alt.barcode, notiz: alt.notiz, menge });
+  await tx("warteschlange", "readwrite", s => { s.put(weg); s.put(neu); });
+  warten.set(weg.id, weg); warten.set(neu.id, neu); neuRechnen(); status(); abgleich();
+}
 const buchung = f => Object.assign({ id: neueId(), product_id: null, barcode: null, notiz: null, wer: sitzung.wer,
   zeit: new Date().toISOString(), storniert: false, runde }, f);
 
@@ -142,20 +151,24 @@ function zeile(a, kg) {
 function trefferListe(l, text, kg) {
   $("treffer").replaceChildren(el("p", { class: "grau" }, text), el("ul", { class: "liste" }, ...l.map(a => zeile(a, kg))));
 }
-// Startansicht: zuletzt Gezähltes zum Nachsehen, darunter alles, was noch leer ist
+// Zwei Fenster: "Noch leer" und "Fertig"
 function startListe() {
-  const l = [];
-  jeArtikel.forEach(x => l.push(...x));
-  const m = l.filter(b => b.wer === sitzung.wer).sort((a, b) => a.zeit < b.zeit ? 1 : -1);
-  const letzte = [...new Set(m.map(b => b.product_id || "?" + b.barcode))].slice(0, 3);
-  const leer = artikel.filter(a => !jeArtikel.has(a.pid));
-  $("treffer").replaceChildren(el("p", { class: "grau", style: "margin:10px 0" }, artikel.length ? zahl(artikel.length - leer.length) + " von " + zahl(artikel.length) + " Artikeln gezählt" : "Noch keine Artikel geladen. Dafür ist einmal Internet nötig."),
-    el("ul", { class: "liste" },
-      ...letzte.map(k => { const a = nachPid.get(k); return a ? zeile(a) : el("li", {}, el("button", { type: "button", onclick: () => unbekanntOeffnen(k.slice(1)) },
-        el("span", { class: "name" }, "Unbekannt: " + (jeArtikel.get(k)[0].notiz || ""), el("small", {}, k.slice(1))), el("span", { class: "wert da" }, "✓ " + zahl(summe(k))))); }),
-      leer.length ? el("li", {}, el("h2", {}, "Noch leer")) : artikel.length && el("li", {}, el("h2", { class: "da" }, "Alles gezählt!")),
-      ...leer.slice(0, anzahl).map(a => zeile(a))));
+  const leer = artikel.filter(a => !jeArtikel.has(a.pid)), zuletzt = l => l.reduce((m, b) => b.zeit > m ? b.zeit : m, "");
+  const da = [...jeArtikel].map(([k, l]) => [k, zuletzt(l)]).sort((a, b) => a[1] < b[1] ? 1 : -1).map(x => x[0]);
+  $("n-leer").textContent = zahl(leer.length); $("n-fertig").textContent = zahl(da.length);
+  $("w-leer").setAttribute("aria-pressed", !fertig); $("w-fertig").setAttribute("aria-pressed", fertig);
+  const text = fertig ? (da.length ? "Antippen, um eine Menge zu ändern. Neueste zuerst." : "Hier stehen später alle gezählten Artikel.")
+    : !artikel.length ? "Noch keine Artikel geladen. Dafür ist einmal Internet nötig." : leer.length ? "Antippen, um die Menge einzutragen." : "Alles gezählt!";
+  $("treffer").replaceChildren(el("p", { class: "grau", style: "margin:10px 0" }, text), el("ul", { class: "liste" }, ...(fertig ? da.slice(0, anzahl).map(k => {
+    const a = nachPid.get(k); if (a) return zeile(a);
+    const b = jeArtikel.get(k)[0], u = k[0] === "?";
+    return el("li", {}, el("button", { type: "button", disabled: !u, onclick: () => unbekanntOeffnen(k.slice(1)) },
+      el("span", { class: "name" }, u ? "Unbekannt: " + (b.notiz || "") : k, el("small", {}, u ? k.slice(1) : "nicht mehr in der Liste")), el("span", { class: "wert da" }, "✓ " + zahl(summe(k)))));
+  }) : leer.slice(0, anzahl).map(a => zeile(a)))));
 }
+[["w-leer", false], ["w-fertig", true]].forEach(([id, f]) => $(id).addEventListener("click", () => {
+  fertig = f; anzahl = 40; $("ean").value = ""; vorherLang = 0; startListe(); if (scanner) $("ean").focus({ preventScroll: true });
+}));
 addEventListener("scroll", () => {
   if (sitzung && !aktuell && !$("ean").value && anzahl < artikel.length && innerHeight + scrollY > document.body.scrollHeight - 700) { anzahl += 60; startListe(); }
 }, { passive: true });
@@ -164,6 +177,18 @@ addEventListener("scroll", () => {
 function artikelOeffnen(a, kg) { listenPos = scrollY; aktuell = { a, key: a.pid }; formular(kg); }
 function unbekanntOeffnen(code) { listenPos = scrollY; aktuell = { code, key: "?" + code }; formular(); }
 
+// Liefert die Zahl oder null (dann steht der Grund in fehler)
+async function mengePruefen(feld, fehler) {
+  const { a, code } = aktuell, einheit = a ? a.kg ? "kg" : "Stk." : "", t = feld.value.trim(); fehler.textContent = "";
+  // Scanner hat in das Mengenfeld geschrieben
+  if (/^\d{8,}$/.test(t)) { feld.value = ""; fehler.textContent = "Das war ein Barcode, keine Menge. Bitte zuerst die Menge eingeben."; return null; }
+  if (!/^\d+([.,]\d{1,3})?$/.test(t)) { fehler.textContent = "Bitte eine Zahl eingeben, zum Beispiel 12 oder 1,250."; feld.focus(); return null; }
+  const n = Number(t.replace(",", "."));
+  if (n > 99999) { fehler.textContent = "Die Menge ist zu groß."; return null; }
+  if ((n > 999 || (a && !a.kg && n % 1) || (a && a.kg && n > 200)) &&
+    !await fragen("Stimmt die Menge?", (a ? a.name : code) + ": " + zahl(n) + " " + einheit, "Ja, speichern", "Ändern")) { feld.focus(); return null; }
+  return n;
+}
 function formular(kg) {
   const { a, code, key } = aktuell, einheit = a && a.kg ? "kg" : a ? "Stk." : "";
   const menge = el("input", { id: "menge", inputmode: "decimal", autocomplete: "off", enterkeyhint: "done", "aria-label": "Menge" });
@@ -173,10 +198,10 @@ function formular(kg) {
   const f = el("form", {},
     code && el("div", {}, el("p", { class: "hinweis" }, "Dieser Barcode ist nicht in der Liste. Schreib dazu, was es ist. Die Zentrale ordnet ihn später zu."),
       el("label", { for: "notiz" }, "Was ist es?"), notiz),
-    el("label", { for: "menge" }, schon ? "Noch mehr gefunden? Nur die weitere Menge eingeben" : "Wie viel ist da? (nichts da = 0)"),
+    el("label", { for: "menge" }, schon ? "Noch mehr gefunden?" : "Wie viel ist da? (nichts da = 0)"),
     el("div", { class: "menge" }, menge, el("span", {}, einheit)), fehler,
     el("div", {},
-      el("button", { class: "haupt gross" }, "Speichern"),
+      el("button", { class: schon ? "gross" : "haupt gross" }, schon ? "Dazuzählen" : "Speichern"),
       el("button", { type: "button", class: "leise", style: "width:100%;margin-top:10px", onclick: schliessen }, "Zurück")));
   let beschaeftigt = false;
   async function sichern(n) {
@@ -188,32 +213,38 @@ function formular(kg) {
     } catch (e) { console.error(e); fehler.textContent = "Konnte nicht am Gerät gespeichert werden. Bitte Speicherplatz prüfen und nochmals versuchen."; beschaeftigt = false; }
   }
   f.addEventListener("submit", async ev => {
-    ev.preventDefault(); fehler.textContent = "";
-    const t = menge.value.trim();
-    // Scanner hat in das Mengenfeld geschrieben
-    if (/^\d{8,}$/.test(t)) { menge.value = ""; fehler.textContent = "Das war ein Barcode, keine Menge. Bitte zuerst die Menge eingeben."; return; }
-    if (!/^\d+([.,]\d{1,3})?$/.test(t)) { fehler.textContent = "Bitte eine Zahl eingeben, zum Beispiel 12 oder 1,250."; menge.focus(); return; }
-    const n = Number(t.replace(",", "."));
-    if (n > 99999) { fehler.textContent = "Die Menge ist zu groß."; return; }
+    ev.preventDefault();
     if (code && !notiz.value.trim()) { fehler.textContent = "Bitte dazuschreiben, was es ist."; notiz.focus(); return; }
-    if (n > 999 || (a && !a.kg && n % 1) || (a && a.kg && n > 200)) {
-      if (!await fragen("Stimmt die Menge?", (a ? a.name : code) + ": " + zahl(n) + " " + einheit, "Ja, speichern", "Ändern")) { menge.focus(); return; }
-    }
+    const n = await mengePruefen(menge, fehler); if (n === null) return;
     sichern(n);
   });
   $("s-artikel").replaceChildren(el("div", { class: "artikel" },
-    el("header", {}, el("h2", {}, a ? a.name : "Unbekannter Artikel"), el("div", {}, a ? a.codes[0] || a.nr || "ohne Barcode" : code)), f, el("div", { class: "bisher", id: "bisher", hidden: true })));
-  vorherLang = 0; bisherZeichnen(); sichtbar(); window.scrollTo(0, 0); (notiz || menge).focus();
+    el("header", {}, el("h2", {}, a ? a.name : "Unbekannter Artikel"), el("div", {}, a ? a.codes[0] || a.nr || "ohne Barcode" : code)), el("div", { class: "bisher", id: "bisher", hidden: true }), f));
+  vorherLang = 0; bisherZeichnen(); sichtbar(); window.scrollTo(0, 0);
+  if (!schon || scanner) (notiz || menge).focus(); // sonst verdeckt die Tastatur die bisherigen Einträge
 }
 function bisherZeichnen() {
-  const l = jeArtikel.get(aktuell.key) || [], z = $("bisher"); if (!z) return;
+  const l = jeArtikel.get(aktuell.key) || [], z = $("bisher"); if (!z || z.querySelector("input")) return; // gerade in Bearbeitung
   z.hidden = !l.length;
-  z.replaceChildren(el("h2", {}, "Bisher gezählt: " + zahl(summe(aktuell.key))), ...l.map(b =>
-    el("div", { class: "eintrag" }, el("span", {}, el("b", {}, zahl(b.menge)), " · " + b.wer + " · " + uhrzeit(b.zeit)),
+  z.replaceChildren(el("h2", {}, "Bisher gezählt: " + zahl(summe(aktuell.key))), ...l.map(b => {
+    const reihe = el("div", { class: "eintrag" }), fehler = el("p", { class: "fehler", role: "alert", style: "flex:1 1 100%;margin:0" });
+    const versuch = async f => { try { await f(); if (aktuell) formular(); } catch (e) { console.error(e); melden("Hat nicht geklappt. Bitte nochmals versuchen.", true); } };
+    reihe.append(el("span", {}, el("b", { style: "font-size:20px" }, zahl(b.menge)), el("small", { class: "grau", style: "display:block" }, b.wer + " · " + uhrzeit(b.zeit))),
+      el("button", { type: "button", onclick: () => {
+        const feld = el("input", { inputmode: "decimal", autocomplete: "off", "aria-label": "Neue Menge" }); feld.value = String(b.menge).replace(".", ",");
+        const ok = async () => {
+          const n = await mengePruefen(feld, fehler); if (n === null) return;
+          if (n === Number(b.menge)) return formular();
+          versuch(async () => { await aendern(b, n); melden("✓ Geändert auf " + zahl(n)); });
+        };
+        feld.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); ok(); } });
+        reihe.replaceChildren(feld, el("button", { type: "button", class: "haupt", onclick: ok }, "Speichern"), fehler); feld.focus(); feld.select();
+      } }, "Ändern"),
       el("button", { type: "button", class: "rot", onclick: async () => {
-        if (!await fragen("Eintrag löschen?", zahl(b.menge) + " von " + b.wer, "Löschen")) return;
-        try { await speichern(Object.assign({}, b, { storniert: true, runde })); if (aktuell) formular(); } catch (e) { console.error(e); melden("Löschen hat nicht geklappt", true); }
-      } }, "Löschen"))));
+        if (await fragen("Eintrag löschen?", zahl(b.menge) + " von " + b.wer, "Löschen")) versuch(() => speichern(Object.assign({}, b, { storniert: true, runde })));
+      } }, "Löschen"));
+    return reihe;
+  }));
 }
 function schliessen() {
   aktuell = null; $("ean").value = ""; zeichnen(); sichtbar();

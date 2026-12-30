@@ -1,5 +1,5 @@
 // Hält die App selbst am Gerät, damit sie auch ohne Internet startet.
-const CACHE = "inventur-2";
+const CACHE = "inventur-3";
 const DATEIEN = ["./", "index.html", "style.css", "config.js", "gemeinsam.js", "app.js", "zxing.min.js", "icon.svg", "manifest.webmanifest"];
 self.addEventListener("install", e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(DATEIEN))); });
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith("inventur-") && n !== CACHE).map(n => caches.delete(n)))).then(() => self.clients.claim())));
